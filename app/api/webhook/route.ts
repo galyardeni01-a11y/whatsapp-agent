@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
  * כדי ש-Kapso לא יחשוב שהשרת תקוע ולא ישלח שוב
  */
 export async function POST(req: NextRequest) {
-  let body: KapsoWebhookPayload;
+  let body: unknown;
 
   try {
     body = await req.json();
@@ -57,8 +57,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  // מתעד את הבקשה המלאה כדי שנוכל לראות בלוגים מה Kapso שולח
+  console.log("📨 Kapso webhook received:", JSON.stringify(body, null, 2));
+
   // אישור מיידי ל-Kapso — עיבוד ברקע
-  handleMessage(body).catch(console.error);
+  handleMessage(body as KapsoWebhookPayload).catch(console.error);
 
   return NextResponse.json({ status: "ok" }, { status: 200 });
 }
