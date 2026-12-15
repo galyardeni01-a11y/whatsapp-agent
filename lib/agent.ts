@@ -1,93 +1,56 @@
-/**
- * agent.ts — המוח של הסוכן
- *
- * הקובץ הזה אחראי על:
- * 1. קבלת הודעה נכנסת מוואטסאפ
- * 2. שליחתה ל-GPT-4o יחד עם היסטוריית השיחה
- * 3. מתן גישה לסוכן לכלי Kapso (שליחת הודעות, קריאת שיחות וכו')
- * 4. החזרת התשובה
- */
-
 import OpenAI from "openai";
 import { getHistory, appendHistory } from "./conversation-store";
 
-// יוצרים חיבור ל-OpenAI
-// המפתח מוזרק אוטומטית על ידי ה-proxy — לא צריך לשים אותו בקוד
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY ?? "proxy-injected" });
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
-// ה-system prompt — האישיות של הסוכן
-// אפשר לשנות אותו בקובץ .env תחת AGENT_SYSTEM_PROMPT
 const SYSTEM_PROMPT =
   process.env.AGENT_SYSTEM_PROMPT ??
   "אתה עוזר אישי חכם בוואטסאף. ענה בצורה קצרה וברורה.";
 
-/**
- * runAgent — מריץ את הסוכן עבור הודעה נכנסת
- *
- * @param senderPhone  מספר הטלפון של השולח (כולל קידומת מדינה, ללא +)
- * @param incomingText תוכן ההודעה שהגיעה
- * @returns            התשובה שהסוכן ישלח בחזרה
- */
 export async function runAgent(
   senderPhone: string,
   incomingText: string
 ): Promise<string> {
-  // שולפים את היסטוריית השיחה עם המשתמש הזה
   const history = getHistory(senderPhone);
 
-  // בונים את רשימת ההודעות לשליחה ל-GPT
-  const inputMessages: OpenAI.Responses.EasyInputMessage[] = [
-    // הוראות כלליות לסוכן
+  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     { role: "system", content: SYSTEM_PROMPT },
-    // היסטוריית השיחה הקודמת (עד 20 הודעות אחרונות)
     ...history.map((m) => ({
       role: m.role as "user" | "assistant",
       content: m.content,
     })),
-    // ההודעה החדשה שהגיעה עכשיו
     { role: "user", content: incomingText },
   ];
 
-  // שולחים ל-GPT-4o עם גישה לכלי Kapso
-  const response = await client.responses.create({
+  const completion = await client.chat.completions.create({
     model: "gpt-4o",
-    input: inputMessages,
-
-    tools: [
-      /**
-       * כלי 1 — Kapso WhatsApp API (MCP)
-       * מאפשר לסוכן לשלוח הודעות, לקרוא שיחות,
-       * לנהל תבניות הודעה, ולהגדיר webhooks
-       * התיעוד: https://docs.kapso.ai/mcp
-       */
-      {
-        type: "mcp",
-        server_label: "kapso",
-        server_url: "https://api.kapso.ai/mcp",
-        headers: {
-          // המפתח מוזרק על ידי ה-proxy — proxy-injected הוא placeholder בלבד
-          Authorization: `Bearer ${process.env.KAPSO_API_KEY ?? "proxy-injected"}`,
-        },
-      } as unknown as OpenAI.Responses.Tool,
-
-      /**
-       * כלי 2 — Kapso Docs (Mintlify MCP)
-       * מאפשר לסוכן לחפש בתיעוד של Kapso
-       * שימושי כשצריך לדעת איך פועל API מסוים
-       */
-      {
-        type: "mcp",
-        server_label: "kapso-docs",
-        server_url: "https://docs.kapso.ai/mcp",
-      } as unknown as OpenAI.Responses.Tool,
-    ],
+    messages,
   });
 
-  // שולפים את תשובת הטקסט מהסוכן
-  const replyText = response.output_text ?? "";
+  const replyText = completion.choices[0]?.message?.content ?? "";
 
-  // שומרים את השיחה הזו בזיכרון (להמשך שיחה עתידי)
   appendHistory(senderPhone, incomingText, replyText);
 
+  // שליחת תשובה חזרה דרך Kapso
+  if (replyText && process.env.KAPSO_API_KEY) {
+    await sendKapsoMessage(senderPhone, replyText);
+  }
+
   return replyText;
+}
+
+async function sendKapsoMessage(to: string, text: string): Promise<void> {
+  try {
+    const res = await fetch("https://api.kapso.ai/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.KAPSO_API_KEY}`,
+      },
+      body: JSON.stringify({ to: `+${to}`, type: "text", text }),
+    });
+    console.log("📤 Kapso send status:", res.status);
+  } catch (err) {
+    console.error("❌ Kapso send error:", err);
+  }
 }
