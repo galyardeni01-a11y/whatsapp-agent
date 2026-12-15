@@ -1,11 +1,11 @@
-import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import { getHistory, appendHistory } from "./conversation-store";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const SYSTEM_PROMPT =
   process.env.AGENT_SYSTEM_PROMPT ??
-  "אתה עוזר אישי חכם בוואטסאף. ענה בצורה קצרה וברורה.";
+  "אתה עוזר אישי חכם בוואטסאפ. ענה בצורה קצרה וברורה.";
 
 export async function runAgent(
   senderPhone: string,
@@ -13,8 +13,7 @@ export async function runAgent(
 ): Promise<string> {
   const history = getHistory(senderPhone);
 
-  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+  const messages: Anthropic.MessageParam[] = [
     ...history.map((m) => ({
       role: m.role as "user" | "assistant",
       content: m.content,
@@ -22,16 +21,18 @@ export async function runAgent(
     { role: "user", content: incomingText },
   ];
 
-  const completion = await client.chat.completions.create({
-    model: "gpt-4o",
+  const response = await client.messages.create({
+    model: "claude-sonnet-4-5",
+    max_tokens: 1024,
+    system: SYSTEM_PROMPT,
     messages,
   });
 
-  const replyText = completion.choices[0]?.message?.content ?? "";
+  const replyText =
+    response.content[0]?.type === "text" ? response.content[0].text : "";
 
   appendHistory(senderPhone, incomingText, replyText);
 
-  // שליחת תשובה חזרה דרך Kapso
   if (replyText && process.env.KAPSO_API_KEY) {
     await sendKapsoMessage(senderPhone, replyText);
   }
@@ -41,9 +42,7 @@ export async function runAgent(
 
 async function sendKapsoMessage(to: string, text: string): Promise<void> {
   try {
-    // נרמול מספר טלפון — מוסיפים + רק אם עוד אין
     const normalizedTo = to.startsWith("+") ? to : `+${to}`;
-
     const payload = { to: normalizedTo, type: "text", text };
     console.log("📤 Kapso sending:", JSON.stringify(payload));
 
