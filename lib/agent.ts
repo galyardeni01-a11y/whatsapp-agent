@@ -41,15 +41,23 @@ export async function runAgent(
 
 async function sendKapsoMessage(to: string, text: string): Promise<void> {
   try {
+    // נרמול מספר טלפון — מוסיפים + רק אם עוד אין
+    const normalizedTo = to.startsWith("+") ? to : `+${to}`;
+
+    const payload = { to: normalizedTo, type: "text", text };
+    console.log("📤 Kapso sending:", JSON.stringify(payload));
+
     const res = await fetch("https://api.kapso.ai/v1/messages", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${process.env.KAPSO_API_KEY}`,
       },
-      body: JSON.stringify({ to: `+${to}`, type: "text", text }),
+      body: JSON.stringify(payload),
     });
-    console.log("📤 Kapso send status:", res.status);
+
+    const resText = await res.text();
+    console.log("📤 Kapso send status:", res.status, "body:", resText);
   } catch (err) {
     console.error("❌ Kapso send error:", err);
   }
