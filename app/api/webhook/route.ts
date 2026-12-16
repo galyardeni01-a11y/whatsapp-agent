@@ -42,14 +42,15 @@ export async function POST(req: NextRequest) {
 }
 
 async function handleMessage(eventType: string, body: unknown) {
-  // פורמט Kapso event
-  if (eventType === "whatsapp.message.received") {
-    const msg = body as KapsoEventPayload;
-    const senderPhone = msg.from ?? msg.contact?.phone ?? "";
-    const text = msg.text ?? msg.message?.text ?? "";
+  const b = body as Record<string, unknown>;
+
+  // נסה לחלץ טלפון וטקסט מכל פורמט אפשרי של Kapso
+  if (eventType === "whatsapp.message.received" || eventType.includes("message")) {
+    const senderPhone = extractPhone(b);
+    const text = extractText(b);
 
     if (!senderPhone || !text) {
-      console.log("⚠️ Kapso: חסר מספר או טקסט", msg);
+      console.log("⚠️ Kapso: חסר מספר או טקסט. body:", JSON.stringify(b));
       return;
     }
 
@@ -73,7 +74,43 @@ async function handleMessage(eventType: string, body: unknown) {
     return;
   }
 
-  console.log("❓ פורמט לא מוכר:", eventType, body);
+  // ננסה גם כן לחלץ ללא קשר ל-event type
+  const fallbackPhone = extractPhone(b);
+  const fallbackText = extractText(b);
+  if (fallbackPhone && fallbackText) {
+    console.log(`📲 fallback הודעה מ-${fallbackPhone}: ${fallbackText}`);
+    await runAgent(fallbackPhone, fallbackText);
+    return;
+  }
+
+  console.log("❓ פורמט לא מוכר:", eventType, JSON.stringify(b));
+}
+
+function extractPhone(b: Record<string, unknown>): string {
+  const contact = b.contact as Record<string, unknown> | undefined;
+  const message = b.message as Record<string, unknown> | undefined;
+  return (
+    (b.from as string) ??
+    (b.phone as string) ??
+    (b.sender as string) ??
+    (contact?.phone as string) ??
+    (contact?.wa_id as string) ??
+    (message?.from as string) ??
+    ""
+  );
+}
+
+function extractText(b: Record<string, unknown>): string {
+  const message = b.message as Record<string, unknown> | undefined;
+  const text = b.text as Record<string, unknown> | string | undefined;
+  return (
+    (typeof text === "string" ? text : (text?.body as string)) ??
+    (b.body as string) ??
+    (b.content as string) ??
+    (message?.body as string) ??
+    (message?.text as string) ??
+    ""
+  );
 }
 
 // פורמט Kapso
