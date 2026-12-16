@@ -104,12 +104,13 @@ function extractPhone(b: Record<string, unknown>): string {
 function extractText(b: Record<string, unknown>): string {
   const message = b.message as Record<string, unknown> | undefined;
   const text = b.text as Record<string, unknown> | string | undefined;
+  const msgText = message?.text as Record<string, unknown> | string | undefined;
   return (
     (typeof text === "string" ? text : (text?.body as string)) ??
     (b.body as string) ??
     (b.content as string) ??
     (message?.body as string) ??
-    (message?.text as string) ??
+    (typeof msgText === "string" ? msgText : ((msgText as Record<string, unknown>)?.body as string)) ??
     ""
   );
 }
