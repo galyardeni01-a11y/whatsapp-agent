@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { waitUntil } from "@vercel/functions";
 import { runAgent } from "@/lib/agent";
 
 // GET — אימות ה-webhook
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   console.log("📨 Webhook received, event:", eventType);
   console.log("📦 Body:", JSON.stringify(body, null, 2));
 
-  handleMessage(eventType, body).catch(console.error);
+  waitUntil(handleMessage(eventType, body).catch(console.error));
 
   return NextResponse.json({ status: "ok" }, { status: 200 });
 }
